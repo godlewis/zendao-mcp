@@ -1,0 +1,52 @@
+{
+  "name": "zendao-mcp",
+  "description": "禅道项目管理 MCP 服务器 - 允许 AI 操作禅道系统的项目、任务、产品等",
+  "command": "node",
+  "args": ["PATH_TO_PROJECT/dist/index.js"],
+  "env": {
+    "ZENDTAO_BASE_URL": "http://localhost",
+    "ZENDTAO_TOKEN": "YOUR_ZENDTAO_TOKEN_HERE",
+    "ZENDTAO_TIMEOUT": "30000",
+    "ZENDTAO_RETRY": "3",
+    "ZENDTAO_RETRY_DELAY": "1000"
+  },
+  "cwd": "PATH_TO_PROJECT",
+  "timeout": 30000,
+  "type": "stdio"
+}
+
+/*
+使用说明:
+
+1. 将此文件复制到 Codex MCP 服务器目录:
+   - Linux: ~/.config/codex/mcp-servers/
+   - Mac: ~/Library/Application Support/Codex/mcp-servers/
+   - Windows: %APPDATA%\Codex\mcp-servers\
+
+2. 重命名为: zendao-mcp.json
+
+3. 修改配置:
+   - 将 "PATH_TO_PROJECT" 替换为实际项目路径
+   - 将 "YOUR_ZENDTAO_TOKEN_HERE" 替换为真实的禅道 token
+   - Linux/Mac: 使用绝对路径，如: /home/user/zendao-mcp
+   - Windows: 使用绝对路径，如: C:\Users\user\zendao-mcp
+
+4. 获取项目路径:
+   - 在项目目录中运行: pwd (Linux/Mac) 或 cd (Windows)
+
+5. 重启 Codex 使配置生效
+
+可用工具:
+- get_projects: 获取项目列表
+- get_project_by_id: 获取项目详情
+- create_project: 创建新项目
+- get_tasks: 获取任务列表
+- create_task: 创建新任务
+- update_task_status: 更新任务状态
+- batch_create_tasks: 批量创建任务
+
+注意事项:
+- 妥善保管 token，不要提交到版本控制
+- 确认禅道服务器正在运行
+- 确保 Node.js 版本 >= 16.0.0
+*/
