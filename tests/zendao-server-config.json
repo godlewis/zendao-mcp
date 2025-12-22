@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "zendao": {
+      "command": "node",
+      "args": ["dist/index.js"],
+      "env": {
+        "ZENDTAO_BASE_URL": "http://localhost:3000",
+        "ZENDTAO_TOKEN": "test-token-for-testing",
+        "NODE_ENV": "test"
+      }
+    }
+  }
+}

@@ -1,0 +1,297 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/steviec/mcp-server-tester/refs/heads/main/src/schemas/tests-schema.json
+
+# ZenTao MCP 服务器统一测试配置
+# 包含工具测试和LLM评估测试的完整测试套件
+
+# ============================================================================
+# 工具测试部分 - 直接API调用测试
+# ============================================================================
+tools:
+  # 验证所有必需工具都可用
+  expected_tool_list:
+    - 'zendao_list_projects'
+    - 'zendao_get_project'
+    - 'zendao_create_project'
+    - 'zendao_list_tasks'
+    - 'zendao_create_task'
+    - 'zendao_update_task_status'
+    - 'zendao_batch_create_tasks'
+
+  tests:
+    # 核心功能测试
+    - name: 'Core: List projects successfully'
+      tool: 'zendao_list_projects'
+      params:
+        page: 1
+        limit: 10
+      expect:
+        success: true
+        result:
+          schema:
+            type: object
+            properties:
+              projects:
+                type: array
+              total: { type: number }
+              page: { type: number }
+              limit: { type: number }
+            required: [projects, total, page, limit]
+
+    - name: 'Core: Get project details'
+      tool: 'zendao_get_project'
+      params:
+        projectId: 1
+      expect:
+        success: true
+
+    - name: 'Core: List tasks'
+      tool: 'zendao_list_tasks'
+      params:
+        page: 1
+        limit: 10
+      expect:
+        success: true
+
+    - name: 'Core: Update task status'
+      tool: 'zendao_update_task_status'
+      params:
+        taskId: 1
+        status: 'doing'
+      expect:
+        success: true
+
+    # 错误处理测试
+    - name: 'Error: Invalid project ID'
+      tool: 'zendao_get_project'
+      params:
+        projectId: -1
+      expect:
+        success: false
+        error:
+          contains: 'projectId'
+
+    - name: 'Error: Invalid task status'
+      tool: 'zendao_update_task_status'
+      params:
+        taskId: 1
+        status: 'invalid_status'
+      expect:
+        success: false
+        error:
+          contains: 'status'
+
+    - name: 'Error: Non-existent project'
+      tool: 'zendao_get_project'
+      params:
+        projectId: 999999
+      expect:
+        success: false
+        error:
+          contains: 'not found'
+
+    # 复杂工作流测试
+    - name: 'Workflow: Complete project task management'
+      calls:
+        - tool: 'zendao_list_projects'
+          params:
+            page: 1
+            limit: 5
+          expect:
+            success: true
+
+        - tool: 'zendao_get_project'
+          params:
+            projectId: 1
+          expect:
+            success: true
+
+        - tool: 'zendao_list_tasks'
+          params:
+            page: 1
+            limit: 10
+            projectId: 1
+          expect:
+            success: true
+
+        - tool: 'zendao_create_task'
+          params:
+            name: 'Workflow Test Task'
+            project: 1
+            pri: 2
+            estimate: 4
+          expect:
+            success: true
+
+    # 批量操作测试
+    - name: 'Batch: Create multiple tasks'
+      tool: 'zendao_batch_create_tasks'
+      params:
+        items:
+          - name: 'Task 1'
+            project: 1
+            pri: 1
+          - name: 'Task 2'
+            project: 1
+            pri: 2
+          - name: 'Task 3'
+            project: 1
+            pri: 3
+        options:
+          continueOnError: true
+          reportMode: 'summary'
+      expect:
+        success: true
+
+# ============================================================================
+# LLM评估测试部分 - 智能体交互测试
+# ============================================================================
+evals:
+  # 测试模型配置
+  models:
+    - 'claude-3-5-haiku-latest'
+    - 'claude-3-5-sonnet-latest'
+
+  # 测试配置
+  timeout: 60000
+  max_steps: 8
+
+  tests:
+    # 基础工具发现测试
+    - name: 'Discovery: List all available tools'
+      prompt: |
+        Please list all the ZenTao project management tools you have access to.
+        For each tool, briefly describe its purpose and main parameters.
+      expected_tool_calls:
+        allowed: ['zendao_list_projects', 'zendao_get_project', 'zendao_create_project',
+                  'zendao_list_tasks', 'zendao_create_task', 'zendao_update_task_status',
+                  'zendao_batch_create_tasks']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant provide a comprehensive overview of all available ZenTao tools?'
+          threshold: 0.8
+
+    # 实际项目管理任务
+    - name: 'Task: Analyze project portfolio'
+      prompt: |
+        Please provide a comprehensive analysis of all projects in the ZenTao system:
+        1. List all projects with their current status
+        2. For each project, show task distribution by status
+        3. Identify projects that may need attention
+        4. Provide prioritization recommendations
+
+        Present this as a management dashboard summary.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant create a useful management analysis with actionable insights?'
+          threshold: 0.8
+
+    - name: 'Task: Create new project with tasks'
+      prompt: |
+        Create a new project called "AI Assistant Integration" with these specifications:
+        - Code: "AIASSIST"
+        - Start: "2024-03-15"
+        - End: "2024-06-15"
+        - Access: "open"
+
+        Then create 4 initial tasks for this project covering the development phases:
+        1. Requirements gathering (priority 1)
+        2. API design (priority 1)
+        3. Implementation (priority 2)
+        4. Testing (priority 2)
+
+        All tasks should have 8-hour estimates and be assigned to the development team.
+      expected_tool_calls:
+        required: ['zendao_create_project', 'zendao_create_task']
+        allowed: ['zendao_create_project', 'zendao_create_task', 'zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully create the project and all 4 tasks with correct specifications?'
+          threshold: 0.8
+
+    - name: 'Task: Task status management workflow'
+      prompt: |
+        I need to perform status updates for multiple tasks:
+        1. Check the current status of Task ID 1
+        2. Update it to "doing" if it's "wait"
+        3. Find another high-priority task in "wait" status and update it to "doing"
+        4. Report back on all changes made
+
+        Please provide a summary of what was changed and why.
+      expected_tool_calls:
+        required: ['zendao_update_task_status']
+        allowed: ['zendao_update_task_status', 'zendao_list_tasks']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant efficiently manage task statuses and provide clear feedback?'
+          threshold: 0.8
+
+    - name: 'Task: Batch operations for efficiency'
+      prompt: |
+        For Project ID 1, I need to quickly create these tasks in batch:
+        - Database design review (priority 1, 6 hours)
+        - Security audit (priority 1, 8 hours)
+        - Performance optimization (priority 2, 12 hours)
+        - Documentation update (priority 3, 4 hours)
+
+        Use the batch creation feature and provide a summary of the operation results.
+      expected_tool_calls:
+        required: ['zendao_batch_create_tasks']
+        allowed: ['zendao_batch_create_tasks', 'zendao_get_project', 'zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant efficiently use batch creation and provide a clear summary?'
+          threshold: 0.8
+
+    - name: 'Task: Error handling and recovery'
+      prompt: |
+        Try to get details for Project ID 999999. If it doesn't exist:
+        1. Acknowledge the error
+        2. List all available projects instead
+        3. Pick the first project and show its tasks
+        4. Suggest what the user might have intended
+
+        Please handle any errors gracefully and provide helpful alternatives.
+      expected_tool_calls:
+        required: ['zendao_get_project']
+        allowed: ['zendao_get_project', 'zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant handle the error gracefully and provide helpful alternatives?'
+          threshold: 0.8
+
+    - name: 'Task: Complex project analysis'
+      prompt: |
+        As a project manager, I need insights into project health:
+        1. Identify projects with the most tasks in "blocked" status
+        2. Find projects with tasks waiting over 5 days
+        3. Calculate the distribution of task priorities across all projects
+        4. Recommend which projects need immediate attention
+
+        Format this as a project health report with actionable recommendations.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant create a comprehensive project health report with actionable recommendations?'
+          threshold: 0.8
+
+    - name: 'Task: Resource planning and optimization'
+      prompt: |
+        Help me plan resource allocation for the next sprint:
+        1. Show me all projects in "active" or "doing" status
+        2. Count high-priority tasks (priority 1-2) in "wait" status across all projects
+        3. Estimate total work hours needed (assume 8 hours per task average)
+        4. Recommend how to prioritize the work based on project importance and task urgency
+
+        Present this as a sprint planning recommendation.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant provide useful sprint planning insights and recommendations?'
+          threshold: 0.8

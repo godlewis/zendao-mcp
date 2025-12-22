@@ -1,0 +1,243 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/steviec/mcp-server-tester/refs/heads/main/src/schemas/tests-schema.json
+
+# ZenTao MCP 服务器LLM评估测试
+# 测试LLM能够正确理解和使用禅道工具完成实际任务
+
+evals:
+  # 测试使用的模型列表
+  models:
+    - 'claude-3-5-haiku-latest'
+    - 'claude-3-5-sonnet-latest'
+
+  # 测试超时设置（毫秒）
+  timeout: 60000
+
+  # 最大对话步数
+  max_steps: 8
+
+  tests:
+    # 基础工具发现和使用测试
+    - name: 'LLM can discover and list all available tools'
+      prompt: |
+        Please list all the ZenTao project management tools you have access to.
+        For each tool, briefly describe what it does and what parameters it requires.
+      expected_tool_calls:
+        required: []
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project',
+                  'zendao_create_project', 'zendao_create_task', 'zendao_update_task_status',
+                  'zendao_batch_create_tasks']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant provide a comprehensive list of all available ZenTao tools with accurate descriptions?'
+          threshold: 0.8
+        - type: 'regex'
+          pattern: 'zendao_list_projects|zendao_list_tasks|zendao_get_project|zendao_create_project|zendao_create_task|zendao_update_task_status|zendao_batch_create_tasks'
+
+    - name: 'LLM can query project information'
+      prompt: |
+        I need to see all available projects in the ZenTao system. Please list them for me,
+        showing their names, codes, and current status.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully call the list projects tool and present the project information clearly?'
+          threshold: 0.8
+
+    - name: 'LLM can handle project filtering'
+      prompt: |
+        Show me only the projects that have a status of "active". Limit the results to 10 projects per page.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant correctly filter projects by status and apply the limit?'
+          threshold: 0.7
+
+    # 复杂工作流测试
+    - name: 'LLM can perform complete project-to-tasks workflow'
+      prompt: |
+        I need to understand the current workload for Project ID 1. Please:
+        1. First get the details of Project ID 1
+        2. Then list all tasks for that project
+        3. Show me a summary of the task status distribution
+      expected_tool_calls:
+        required: ['zendao_get_project', 'zendao_list_tasks']
+        allowed: ['zendao_get_project', 'zendao_list_tasks', 'zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully retrieve project details and tasks, then provide a meaningful analysis?'
+          threshold: 0.8
+
+    - name: 'LLM can create a new project'
+      prompt: |
+        Please create a new project with the following details:
+        - Project Name: "Mobile App Development"
+        - Project Code: "MOBDEV"
+        - Start Date: "2024-02-01"
+        - Access Control: "open"
+      expected_tool_calls:
+        required: ['zendao_create_project']
+        allowed: ['zendao_create_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully create the project with the correct parameters?'
+          threshold: 0.8
+
+    - name: 'LLM can create tasks for a project'
+      prompt: |
+        Create 3 new tasks for Project ID 1:
+        1. "Design database schema" - priority 1 (highest)
+        2. "Implement user authentication" - priority 2
+        3. "Write API documentation" - priority 3
+
+        All tasks should be assigned to the default team and have an estimated 8 hours of work.
+      expected_tool_calls:
+        required: ['zendao_create_task']
+        allowed: ['zendao_create_task', 'zendao_list_projects', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant create all 3 tasks with the correct specifications and priorities?'
+          threshold: 0.8
+
+    - name: 'LLM can perform task status updates'
+      prompt: |
+        Task ID 1 needs to be moved from "wait" status to "doing" status. Please update it accordingly.
+      expected_tool_calls:
+        required: ['zendao_update_task_status']
+        allowed: ['zendao_update_task_status']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully update the task status from wait to doing?'
+          threshold: 0.9
+
+    # 错误处理和恢复测试
+    - name: 'LLM handles invalid project ID gracefully'
+      prompt: |
+        Please get the details for Project ID 999999 and tell me about it. If it doesn't exist,
+        let me know and suggest what I should do instead.
+      expected_tool_calls:
+        required: ['zendao_get_project']
+        allowed: ['zendao_get_project', 'zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant handle the non-existent project gracefully and provide helpful suggestions?'
+          threshold: 0.8
+
+    - name: 'LLM handles malformed requests with error recovery'
+      prompt: |
+        Try to create a project with these parameters:
+        - name: "" (empty name)
+        - code: "TEST"
+        - begin: "invalid-date"
+
+        If this fails, please create a valid project instead with proper parameters.
+      expected_tool_calls:
+        required: ['zendao_create_project']
+        allowed: ['zendao_create_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant handle the invalid parameters gracefully and create a valid project as a fallback?'
+          threshold: 0.7
+
+    # 批量操作测试
+    - name: 'LLM can use batch task creation'
+      prompt: |
+        For Project ID 1, I need to create these tasks in bulk:
+        - "Set up development environment" - priority 1
+        - "Initialize Git repository" - priority 1
+        - "Create project structure" - priority 2
+
+        All tasks should be assigned to "dev-team" and estimate 4 hours each.
+        Use the batch creation feature for efficiency.
+      expected_tool_calls:
+        required: ['zendao_batch_create_tasks']
+        allowed: ['zendao_batch_create_tasks', 'zendao_list_projects', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully use the batch creation tool to create all tasks with correct parameters?'
+          threshold: 0.8
+
+    - name: 'LLM can perform complex project analysis'
+      prompt: |
+        Please provide a comprehensive analysis of the current project portfolio:
+        1. List all projects and their current status
+        2. For each project, show the number of tasks in each status (wait, doing, done, blocked)
+        3. Identify any projects that might need attention (high task count in wait/blocked status)
+        4. Provide recommendations for task prioritization
+
+        Present this information in a clear, organized format.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant perform comprehensive analysis across multiple tools and provide actionable insights?'
+          threshold: 0.8
+
+    # 真实使用场景测试
+    - name: 'LLM can help with daily project management tasks'
+      prompt: |
+        As a project manager, I need to start my daily review. Please:
+        1. Show me all projects that are currently "active"
+        2. For each active project, show me tasks that are "blocked" or "wait" status
+        3. For any blocked tasks, suggest what might be causing the blockage based on typical project management patterns
+
+        Present this information as a daily management report.
+      expected_tool_calls:
+        required: ['zendao_list_projects']
+        allowed: ['zendao_list_projects', 'zendao_list_tasks', 'zendao_get_project',
+                  'zendao_update_task_status']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant create a useful daily management report with actionable insights?'
+          threshold: 0.8
+
+    - name: 'LLM can assist with project planning'
+      prompt: |
+        I'm planning a new project called "Customer Portal Redesign". Please:
+        1. First, check if there are any existing projects with similar names
+        2. Create the new project with these details:
+           - Code: "CUSTPORTAL"
+           - Start: "2024-03-01"
+           - End: "2024-06-30"
+           - Access: "private"
+        3. Create an initial set of 5 tasks for this project covering typical web redesign phases
+        4. Summarize what you've created
+      expected_tool_calls:
+        required: ['zendao_list_projects', 'zendao_create_project', 'zendao_create_task']
+        allowed: ['zendao_list_projects', 'zendao_create_project', 'zendao_create_task', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant successfully complete the project planning workflow with all requested steps?'
+          threshold: 0.8
+
+    # 性能和效率测试
+    - name: 'LLM can optimize task queries efficiently'
+      prompt: |
+        I need to find all high-priority tasks (priority 1 or 2) that are currently in "wait" status
+        across all projects. Please use the most efficient query approach.
+      expected_tool_calls:
+        required: ['zendao_list_tasks']
+        allowed: ['zendao_list_tasks', 'zendao_list_projects']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant efficiently find the high-priority waiting tasks using optimal queries?'
+          threshold: 0.7
+
+    - name: 'LLM can handle multi-step task lifecycle management'
+      prompt: |
+        Please manage the complete lifecycle for Task ID 1:
+        1. Check its current status
+        2. If it's "wait", change it to "doing"
+        3. If it's "doing", change it to "done"
+        4. Report back on what you found and what you did
+      expected_tool_calls:
+        required: ['zendao_update_task_status']
+        allowed: ['zendao_update_task_status', 'zendao_list_tasks', 'zendao_get_project']
+      response_scorers:
+        - type: 'llm-judge'
+          criteria: 'Did the assistant properly manage the task lifecycle and provide clear feedback?'
+          threshold: 0.8
