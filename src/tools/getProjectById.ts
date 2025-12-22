@@ -7,7 +7,7 @@ import { ZenTaoClient } from '../client';
 import { IProject } from '../types';
 import { LRUCache } from '../utils/cache';
 
-export async function getProjectById(
+export async function getProjectByIdHandler(
   client: ZenTaoClient,
   cache: LRUCache<string, any>,
   projectId: number

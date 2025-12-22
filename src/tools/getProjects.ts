@@ -2,16 +2,15 @@
  * 获取项目列表工具
  */
 
-import { ToolResult } from '../types';
 import { ZenTaoClient } from '../client';
 import { IProject, IProjectQueryParams } from '../types';
 import { LRUCache } from '../utils/cache';
 
-export async function getProjects(
+export async function getProjectsHandler(
   client: ZenTaoClient,
   cache: LRUCache<string, any>,
-  params?: IProjectQueryParams
-): Promise<ToolResult> {
+  params: IProjectQueryParams
+): Promise<any> {
   try {
     // 生成缓存键
     const cacheKey = `projects:${JSON.stringify(params || {})}`;
@@ -23,11 +22,12 @@ export async function getProjects(
         content: [
           {
             type: 'text',
-            text: `从缓存获取的项目列表（共 ${cached.length} 个）：\n\n${cached.map((p: IProject) =>
+            text: `从缓存获取的项目列表（共 ${cached.projects.length} 个）：\n\n${cached.projects.map((p: IProject) =>
               `• [${p.id}] ${p.name} (${p.code}) - 状态: ${p.status}`
             ).join('\n')}`,
           },
         ],
+        structuredContent: cached
       };
     }
 
@@ -48,12 +48,20 @@ export async function getProjects(
     // 调用 API
     const projects = await client.get<IProject[]>('/api.php/v1/projects', queryParams);
 
-    // 缓存结果 (10分钟 TTL)
-    cache.set(cacheKey, projects, 10 * 60 * 1000);
+    // 格式化结构化数据
+    const structuredData = {
+      projects: projects,
+      total: projects.length,
+      page: params.page || 1,
+      limit: params.limit || 50
+    };
 
-    // 格式化输出
+    // 缓存结果 (10分钟 TTL)
+    cache.set(cacheKey, structuredData, 10 * 60 * 1000);
+
+    // 格式化文本输出
     const output = `获取到 ${projects.length} 个项目：\n\n${projects.map((p: IProject) =>
-      `• [${p.id}] ${p.name} (${p.code})`
+      `• [${p.id}] ${p.name} (${p.code}) - 状态: ${p.status}`
     ).join('\n')}\n\n详细信息：\n${projects.map((p: IProject) =>
       `项目 ${p.name}:\n  ID: ${p.id}\n  代码: ${p.code}\n  状态: ${p.status}\n  开始: ${p.begin}\n  结束: ${p.end || '未设置'}\n`
     ).join('\n')}`;
@@ -65,16 +73,9 @@ export async function getProjects(
           text: output,
         },
       ],
+      structuredContent: structuredData
     };
   } catch (error: any) {
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `获取项目列表失败: ${error.message || '未知错误'}`,
-        },
-      ],
-      isError: true,
-    };
+    throw new Error(`获取项目列表失败: ${error.message || '未知错误'}`);
   }
 }

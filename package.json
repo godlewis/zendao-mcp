@@ -20,7 +20,14 @@
     "test:clean": "rimraf coverage",
     "lint": "eslint src/**/*.ts",
     "lint:fix": "eslint src/**/*.ts --fix",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "test:mcp": "node scripts/run-mcp-tests.js",
+    "test:mcp:tools": "node scripts/run-mcp-tests.js tools",
+    "test:mcp:evals": "node scripts/run-mcp-tests.js evals",
+    "test:mcp:compliance": "node scripts/run-mcp-tests.js compliance",
+    "test:mcp:unified": "node scripts/run-mcp-tests.js unified",
+    "test:mcp:debug": "node scripts/run-mcp-tests.js tools --debug",
+    "test:validate-configs": "node scripts/validate-test-configs.js"
   },
   "keywords": ["mcp", "llm", "zendao", "project-management"],
   "author": "",
@@ -28,7 +35,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
     "axios": "^1.6.0",
-    "dotenv": "^16.3.0"
+    "dotenv": "^16.3.0",
+    "zod": "^3.22.0"
   },
   "devDependencies": {
     "@types/jest": "^29.5.0",
@@ -37,6 +45,7 @@
     "@typescript-eslint/parser": "^6.0.0",
     "eslint": "^8.0.0",
     "jest": "^29.5.0",
+    "js-yaml": "^4.1.0",
     "prettier": "^3.0.0",
     "rimraf": "^5.0.0",
     "ts-jest": "^29.1.0",

@@ -8,6 +8,12 @@ export class LRUCache<K, V> {
   private cache = new Map<K, ICacheItem<V>>();
   private config: ICacheConfig;
 
+  // 统计信息
+  private stats = {
+    hits: 0,
+    misses: 0
+  };
+
   constructor(config: Partial<ICacheConfig> = {}) {
     this.config = {
       maxSize: 1000,
@@ -25,7 +31,7 @@ export class LRUCache<K, V> {
 
     if (!item) {
       if (this.config.enableStats) {
-        // 这里可以统计 misses
+        this.stats.misses++;
       }
       return null;
     }
@@ -35,7 +41,7 @@ export class LRUCache<K, V> {
     if (now - item.timestamp > item.ttl) {
       this.cache.delete(key);
       if (this.config.enableStats) {
-        // 这里可以统计 misses
+        this.stats.misses++;
       }
       return null;
     }
@@ -43,7 +49,7 @@ export class LRUCache<K, V> {
     // 更新 lastAccess
     item.lastAccess = now;
     if (this.config.enableStats) {
-      // 这里可以统计 hits
+      this.stats.hits++;
     }
     return item.data;
   }
@@ -111,6 +117,7 @@ export class LRUCache<K, V> {
   getStats(): ICacheStats {
     const size = this.cache.size;
     const maxSize = this.config.maxSize;
+    const total = this.stats.hits + this.stats.misses;
 
     // 估算内存使用量（简化）
     let memoryUsage = 0;
@@ -121,11 +128,19 @@ export class LRUCache<K, V> {
     return {
       size,
       maxSize,
-      hits: 0, // TODO: 实现统计
-      misses: 0, // TODO: 实现统计
-      hitRate: 0, // TODO: 计算命中率
+      hits: this.stats.hits,
+      misses: this.stats.misses,
+      hitRate: total > 0 ? this.stats.hits / total : 0,
       memoryUsage,
     };
+  }
+
+  /**
+   * 重置统计信息
+   */
+  resetStats(): void {
+    this.stats.hits = 0;
+    this.stats.misses = 0;
   }
 
   /**

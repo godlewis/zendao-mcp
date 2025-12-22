@@ -1,303 +1,317 @@
 /**
- * MCP 工具注册
+ * MCP 工具注册 - 使用最新的MCP SDK模式
  */
 
-import { Tool } from '@modelcontextprotocol/sdk/types.js';
-
-// 项目管理工具
-import { getProjects } from './getProjects';
-import { getProjectById } from './getProjectById';
-import { createProject } from './createProject';
-
-// 任务管理工具
-import { getTasks } from './getTasks';
-import { createTask } from './createTask';
-import { updateTaskStatus } from './updateTaskStatus';
-
-// 批量操作工具
-import { batchCreateTasks } from './batchCreateTasks';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
 
 // 禅道客户端和缓存
 import { ZenTaoClient } from '../client';
 import { LRUCache } from '../utils/cache';
+import { Logger } from '../utils/logger';
 
-// 创建工具数组
-export function createTools(): Tool[] {
-  return [
-    // 项目管理工具
-    {
-      name: 'get_projects',
-      description: '获取禅道项目列表',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          page: {
-            type: 'number',
-            description: '页码，默认为 1',
-          },
-          limit: {
-            type: 'number',
-            description: '每页数量，默认为 50',
-          },
-          status: {
-            type: 'string',
-            description: '项目状态过滤 (wait, doing, done, suspended, closed)',
-          },
-          orderBy: {
-            type: 'string',
-            description: '排序字段',
-          },
-        },
-      },
-    },
-    {
-      name: 'get_project_by_id',
-      description: '根据 ID 获取项目详情',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          projectId: {
-            type: 'number',
-            description: '项目 ID',
-          },
-        },
-        required: ['projectId'],
-      },
-    },
-    {
-      name: 'create_project',
-      description: '创建新项目',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: {
-            type: 'string',
-            description: '项目名称',
-          },
-          code: {
-            type: 'string',
-            description: '项目代码（唯一）',
-          },
-          begin: {
-            type: 'string',
-            description: '项目开始时间 (YYYY-MM-DD)',
-          },
-          end: {
-            type: 'string',
-            description: '项目结束时间 (YYYY-MM-DD)',
-          },
-          acl: {
-            type: 'string',
-            description: '访问控制 (private, open, extend)',
-          },
-        },
-        required: ['name', 'code', 'begin'],
-      },
-    },
+// 工具实现
+import { getProjectsHandler } from './getProjects';
+import { getProjectByIdHandler } from './getProjectById';
+import { createProjectHandler } from './createProject';
+import { getTasksHandler } from './getTasks';
+import { createTaskHandler } from './createTask';
+import { updateTaskStatusHandler } from './updateTaskStatus';
+import { batchCreateTasksHandler } from './batchCreateTasks';
 
-    // 任务管理工具
-    {
-      name: 'get_tasks',
-      description: '获取任务列表',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          projectId: {
-            type: 'number',
-            description: '项目 ID 过滤',
-          },
-          productId: {
-            type: 'number',
-            description: '产品 ID 过滤',
-          },
-          storyId: {
-            type: 'number',
-            description: '需求 ID 过滤',
-          },
-          status: {
-            type: 'string',
-            description: '任务状态过滤 (wait, doing, done, blocked)',
-          },
-          assignedTo: {
-            type: 'string',
-            description: '负责人过滤',
-          },
-          pri: {
-            type: 'number',
-            description: '优先级过滤 (1-4, 1最高)',
-          },
-          page: {
-            type: 'number',
-            description: '页码，默认为 1',
-          },
-          limit: {
-            type: 'number',
-            description: '每页数量，默认为 50',
-          },
-        },
-      },
-    },
-    {
-      name: 'create_task',
-      description: '创建新任务',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: {
-            type: 'string',
-            description: '任务名称',
-          },
-          project: {
-            type: 'number',
-            description: '所属项目 ID',
-          },
-          story: {
-            type: 'number',
-            description: '关联需求 ID',
-          },
-          assignedTo: {
-            type: 'string',
-            description: '负责人账号',
-          },
-          pri: {
-            type: 'number',
-            description: '优先级 (1-4, 1最高)',
-          },
-          estimate: {
-            type: 'number',
-            description: '预计工时 (小时)',
-          },
-          deadline: {
-            type: 'string',
-            description: '截止时间 (YYYY-MM-DD)',
-          },
-        },
-        required: ['name', 'project'],
-      },
-    },
-    {
-      name: 'update_task_status',
-      description: '更新任务状态',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          taskId: {
-            type: 'number',
-            description: '任务 ID',
-          },
-          status: {
-            type: 'string',
-            description: '任务状态 (wait/doing/done/blocked/cancel/closed)',
-          },
-        },
-        required: ['taskId', 'status'],
-      },
-    },
+// Zod 模式定义
+const ProjectQuerySchema = z.object({
+  page: z.number().int().min(1).optional().default(1).describe('页码，默认为1'),
+  limit: z.number().int().min(1).max(100).optional().default(50).describe('每页数量，默认为50'),
+  status: z.enum(['wait', 'doing', 'done', 'suspended', 'closed']).optional().describe('项目状态'),
+  orderBy: z.string().optional().describe('排序字段')
+});
 
-    // 批量操作工具
-    {
-      name: 'batch_create_tasks',
-      description: '批量创建任务',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          items: {
-            type: 'array',
-            description: '任务列表',
-            items: {
-              type: 'object',
-              properties: {
-                name: {
-                  type: 'string',
-                  description: '任务名称',
-                },
-                project: {
-                  type: 'number',
-                  description: '项目 ID',
-                },
-                assignedTo: {
-                  type: 'string',
-                  description: '负责人账号',
-                },
-                pri: {
-                  type: 'number',
-                  description: '优先级',
-                },
-                estimate: {
-                  type: 'number',
-                  description: '预计工时',
-                },
-              },
-              required: ['name', 'project'],
-            },
-          },
-          options: {
-            type: 'object',
-            description: '批量操作选项',
-            properties: {
-              continueOnError: {
-                type: 'boolean',
-                description: '出错时是否继续，默认为 true',
-              },
-              reportMode: {
-                type: 'string',
-                enum: ['summary', 'detailed'],
-                description: '报告模式 (summary/detailed)',
-              },
-              maxConcurrency: {
-                type: 'number',
-                description: '最大并发数，默认为 10',
-              },
-            },
-          },
-        },
-        required: ['items'],
-      },
-    },
-  ];
-}
+const ProjectByIdSchema = z.object({
+  projectId: z.number().int().positive().describe('项目ID')
+});
 
-// 工具调用处理函数
-export async function handleToolCall(
-  toolName: string,
-  args: any,
+const CreateProjectSchema = z.object({
+  name: z.string().min(1).max(100).describe('项目名称'),
+  code: z.string().min(1).max(20).describe('项目代码（唯一）'),
+  begin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('项目开始时间 (YYYY-MM-DD)'),
+  end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('项目结束时间 (YYYY-MM-DD)'),
+  acl: z.enum(['private', 'open', 'extend']).optional().default('private').describe('访问控制')
+});
+
+const TaskQuerySchema = z.object({
+  projectId: z.number().int().positive().optional().describe('项目ID过滤'),
+  productId: z.number().int().positive().optional().describe('产品ID过滤'),
+  storyId: z.number().int().positive().optional().describe('需求ID过滤'),
+  status: z.enum(['wait', 'doing', 'done', 'blocked', 'cancel', 'closed']).optional().describe('任务状态'),
+  assignedTo: z.string().optional().describe('负责人账号'),
+  pri: z.number().int().min(1).max(4).optional().describe('优先级 (1-4, 1最高)'),
+  page: z.number().int().min(1).optional().default(1).describe('页码'),
+  limit: z.number().int().min(1).max(100).optional().default(50).describe('每页数量')
+});
+
+const CreateTaskSchema = z.object({
+  name: z.string().min(1).max(200).describe('任务名称'),
+  project: z.number().int().positive().describe('所属项目ID'),
+  story: z.number().int().positive().optional().describe('关联需求ID'),
+  assignedTo: z.string().optional().describe('负责人账号'),
+  pri: z.number().int().min(1).max(4).optional().default(3).describe('优先级 (1-4, 1最高)'),
+  estimate: z.number().positive().optional().describe('预计工时 (小时)'),
+  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('截止时间 (YYYY-MM-DD)')
+});
+
+const UpdateTaskStatusSchema = z.object({
+  taskId: z.number().int().positive().describe('任务ID'),
+  status: z.enum(['wait', 'doing', 'done', 'blocked', 'cancel', 'closed']).describe('任务状态')
+});
+
+const TaskItemSchema = z.object({
+  name: z.string().min(1).max(200).describe('任务名称'),
+  project: z.number().int().positive().describe('项目ID'),
+  assignedTo: z.string().optional().describe('负责人账号'),
+  pri: z.number().int().min(1).max(4).optional().default(3).describe('优先级'),
+  estimate: z.number().positive().optional().describe('预计工时')
+});
+
+const BatchCreateTasksSchema = z.object({
+  items: z.array(TaskItemSchema).min(1).max(50).describe('任务列表（最多50个）'),
+  options: z.object({
+    continueOnError: z.boolean().optional().default(true).describe('出错时是否继续'),
+    reportMode: z.enum(['summary', 'detailed']).optional().default('summary').describe('报告模式'),
+    maxConcurrency: z.number().int().min(1).max(20).optional().default(10).describe('最大并发数')
+  }).optional().default({})
+});
+
+// 输出模式定义
+const ProjectOutputSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  code: z.string(),
+  status: z.string(),
+  begin: z.string(),
+  end: z.string().nullable(),
+  acl: z.string().optional()
+});
+
+const TaskOutputSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  project: z.number(),
+  status: z.string(),
+  assignedTo: z.string().nullable(),
+  pri: z.number(),
+  estimate: z.number().nullable(),
+  deadline: z.string().nullable()
+});
+
+const BatchResultSchema = z.object({
+  total: z.number(),
+  successful: z.number(),
+  failed: z.number(),
+  errors: z.array(z.object({
+    index: z.number(),
+    error: z.string()
+  })).optional()
+});
+
+/**
+ * 注册所有工具到MCP服务器
+ */
+export function registerAllTools(
+  server: McpServer,
   client: ZenTaoClient,
-  cache: LRUCache<string, any>
-): Promise<any> {
-  switch (toolName) {
-    // 项目管理工具
-    case 'get_projects':
-      return await getProjects(client, cache, args);
+  cache: LRUCache<string, any>,
+  logger: Logger
+): void {
+  // 项目管理工具
 
-    case 'get_project_by_id':
-      return await getProjectById(client, cache, args.projectId);
+  // 获取项目列表
+  server.registerTool(
+    'zendao_list_projects',
+    {
+      title: '获取禅道项目列表',
+      description: '获取禅道系统中的项目列表，支持分页和状态过滤',
+      inputSchema: ProjectQuerySchema,
+      outputSchema: z.object({
+        projects: z.array(ProjectOutputSchema),
+        total: z.number(),
+        page: z.number(),
+        limit: z.number()
+      })
+    },
+    async (args) => {
+      logger.info('获取项目列表', args);
+      try {
+        const result = await getProjectsHandler(client, cache, args);
+        logger.info('获取项目列表成功');
+        return result;
+      } catch (error: any) {
+        logger.error('获取项目列表失败', error);
+        throw error;
+      }
+    }
+  );
 
-    case 'create_project':
-      return await createProject(client, cache, args);
+  // 根据ID获取项目详情
+  server.registerTool(
+    'zendao_get_project',
+    {
+      title: '获取项目详情',
+      description: '根据项目ID获取禅道项目的详细信息',
+      inputSchema: ProjectByIdSchema,
+      outputSchema: ProjectOutputSchema
+    },
+    async (args) => {
+      logger.info('获取项目详情', args);
+      try {
+        const result = await getProjectByIdHandler(client, cache, args.projectId);
+        logger.info('获取项目详情成功');
+        return result;
+      } catch (error: any) {
+        logger.error('获取项目详情失败', error);
+        throw error;
+      }
+    }
+  );
 
-    // 任务管理工具
-    case 'get_tasks':
-      return await getTasks(client, cache, args);
+  // 创建新项目
+  server.registerTool(
+    'zendao_create_project',
+    {
+      title: '创建新项目',
+      description: '在禅道系统中创建一个新的项目',
+      inputSchema: CreateProjectSchema,
+      outputSchema: ProjectOutputSchema,
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: false
+      }
+    },
+    async (args) => {
+      logger.info('创建项目', args);
+      try {
+        const result = await createProjectHandler(client, cache, args);
+        logger.info('创建项目成功');
+        return result;
+      } catch (error: any) {
+        logger.error('创建项目失败', error);
+        throw error;
+      }
+    }
+  );
 
-    case 'create_task':
-      return await createTask(client, cache, args);
+  // 任务管理工具
 
-    case 'update_task_status':
-      return await updateTaskStatus(client, cache, args.taskId, args.status);
+  // 获取任务列表
+  server.registerTool(
+    'zendao_list_tasks',
+    {
+      title: '获取任务列表',
+      description: '获取禅道系统中的任务列表，支持多种过滤条件',
+      inputSchema: TaskQuerySchema,
+      outputSchema: z.object({
+        tasks: z.array(TaskOutputSchema),
+        total: z.number(),
+        page: z.number(),
+        limit: z.number()
+      })
+    },
+    async (args) => {
+      logger.info('获取任务列表', args);
+      try {
+        const result = await getTasksHandler(client, cache, args);
+        logger.info('获取任务列表成功');
+        return result;
+      } catch (error: any) {
+        logger.error('获取任务列表失败', error);
+        throw error;
+      }
+    }
+  );
 
-    // 批量操作工具
-    case 'batch_create_tasks':
-      return await batchCreateTasks(client, cache, args.items, args.options);
+  // 创建新任务
+  server.registerTool(
+    'zendao_create_task',
+    {
+      title: '创建新任务',
+      description: '在禅道系统中创建一个新的任务',
+      inputSchema: CreateTaskSchema,
+      outputSchema: TaskOutputSchema,
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: false
+      }
+    },
+    async (args) => {
+      logger.info('创建任务', args);
+      try {
+        const result = await createTaskHandler(client, cache, args);
+        logger.info('创建任务成功');
+        return result;
+      } catch (error: any) {
+        logger.error('创建任务失败', error);
+        throw error;
+      }
+    }
+  );
 
-    default:
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `未知的工具: ${toolName}`,
-          },
-        ],
-        isError: true,
-      };
-  }
+  // 更新任务状态
+  server.registerTool(
+    'zendao_update_task_status',
+    {
+      title: '更新任务状态',
+      description: '更新指定任务的状态',
+      inputSchema: UpdateTaskStatusSchema,
+      outputSchema: TaskOutputSchema,
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true
+      }
+    },
+    async (args) => {
+      logger.info('更新任务状态', args);
+      try {
+        const result = await updateTaskStatusHandler(client, cache, args.taskId, args.status);
+        logger.info('更新任务状态成功');
+        return result;
+      } catch (error: any) {
+        logger.error('更新任务状态失败', error);
+        throw error;
+      }
+    }
+  );
+
+  // 批量操作工具
+
+  // 批量创建任务
+  server.registerTool(
+    'zendao_batch_create_tasks',
+    {
+      title: '批量创建任务',
+      description: '一次性创建多个任务，支持并发处理和错误恢复',
+      inputSchema: BatchCreateTasksSchema,
+      outputSchema: BatchResultSchema,
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: false
+      }
+    },
+    async (args) => {
+      logger.info('批量创建任务', { itemCount: args.items.length });
+      try {
+        const result = await batchCreateTasksHandler(client, cache, args.items, args.options);
+        logger.info('批量创建任务完成', {
+          total: result.total,
+          successful: result.successful,
+          failed: result.failed
+        });
+        return result;
+      } catch (error: any) {
+        logger.error('批量创建任务失败', error);
+        throw error;
+      }
+    }
+  );
+
+  logger.info('所有工具注册完成');
 }

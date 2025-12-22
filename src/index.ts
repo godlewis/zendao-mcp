@@ -2,17 +2,14 @@
  * ZenTao MCP 服务器主入口
  */
 
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
 import { loadConfig } from './config';
 import { ZenTaoClient } from './client';
 import { LRUCache } from './utils/cache';
 import { Logger, LogLevel } from './utils/logger';
-import { createTools, handleToolCall } from './tools';
+import { registerAllTools } from './tools';
 
 async function main() {
   // 初始化日志
@@ -50,48 +47,15 @@ async function main() {
     logger.info('LRU 缓存已初始化');
 
     // 创建 MCP 服务器
-    const server = new Server(
+    const server = new McpServer(
       {
         name: 'zendao-mcp-server',
         version: '1.0.0',
-      },
-      {
-        capabilities: {
-          tools: {},
-        },
       }
     );
 
-    // 注册工具列表
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
-      return {
-        tools: createTools(),
-      };
-    });
-
-    // 注册工具调用处理
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
-      const { name, arguments: args } = request.params;
-
-      logger.info(`工具调用: ${name}`, args);
-
-      try {
-        const result = await handleToolCall(name, args, client, cache);
-        logger.info(`工具执行成功: ${name}`);
-        return result;
-      } catch (error: any) {
-        logger.error(`工具执行失败: ${name}`, error);
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `执行失败: ${error.message || '未知错误'}`,
-            },
-          ],
-          isError: true,
-        };
-      }
-    });
+    // 注册所有工具
+    registerAllTools(server, client, cache, logger);
 
     // 使用标准输入输出传输
     const transport = new StdioServerTransport();
